@@ -1,0 +1,93 @@
+<!doctype html>
+<!-- Renders the README preview images: the real card from dist/ with mocked
+     ha-card / ha-icon and a mocked hass object. Not Home Assistant itself.
+
+     Parameters:  ?lang=en|de
+
+     Regenerate the images from the repo root:  sh docs/render-previews.sh -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: Roboto, -apple-system, "Segoe UI", sans-serif; display: flex; }
+  .theme { flex: none; padding: 16px; }
+  .theme h3 { margin: 0 4px 8px; font-size: 13px; font-weight: 400; color: var(--secondary-text-color); }
+  .theme house-waste-card { display: block; margin-bottom: 16px; }
+  .wide { width: 500px; }
+  .phone { width: 340px; }
+  .light {
+    background: #f2f2f2; --card-background-color: #fff; --ha-card-border-color: #e0e0e0;
+    --primary-text-color: #212121; --secondary-text-color: #727272; --divider-color: #e0e0e0;
+  }
+  .dark {
+    background: #111; --card-background-color: #1c1c1c; --ha-card-border-color: #2c2c2c;
+    --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --divider-color: #2c2c2c;
+  }
+  .theme { --success-color: #43a047; --warning-color: #ffa600; --error-color: #db4437; --info-color: #039be5; }
+</style>
+</head>
+<body>
+<script type="module">
+  import * as mdi from "https://cdn.jsdelivr.net/npm/@mdi/js@7.4.47/mdi.js";
+  const toKey = (name) => "mdi" + name.replace("mdi:", "").split("-").map((p) => p[0].toUpperCase() + p.slice(1)).join("");
+
+  customElements.define("ha-card", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML =
+        `<style>:host{display:block;background:var(--card-background-color);border:1px solid var(--ha-card-border-color);border-radius:12px}</style><slot></slot>`;
+    }
+  });
+  customElements.define("ha-icon", class extends HTMLElement {
+    static get observedAttributes() { return ["icon"]; }
+    attributeChangedCallback() {
+      this.style.display = "inline-flex";
+      const s = "var(--mdc-icon-size, 24px)";
+      this.innerHTML = `<svg viewBox="0 0 24 24" style="width:${s};height:${s};display:block;fill:currentColor"><path d="${mdi[toKey(this.getAttribute("icon"))] || ""}"/></svg>`;
+    }
+  });
+
+  await import("../dist/house-waste-card.js");
+
+  const lang = new URLSearchParams(location.search).get("lang") === "de" ? "de" : "en";
+
+  // Calendar events relative to today: [days from now, title]
+  const day = (plus) => {
+    const d = new Date();
+    d.setDate(d.getDate() + plus);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+  const hass = (plan) => ({
+    locale: { language: lang }, language: lang,
+    states: { "calendar.abfall": { state: "off", attributes: { friendly_name: "Abfall" } } },
+    callApi: () => Promise.resolve(plan.map(([plus, summary]) => ({ summary, start: { date: day(plus) }, end: { date: day(plus + 1) } }))),
+  });
+  const SOON = hass([[0, "Restmüll"], [1, "Gelbe Tonne"], [1, "Biomüll"], [5, "Papier"], [12, "Astwerk"]]);
+  const LATER = hass([[3, "Biomüll"], [3, "Gelbe Tonne"], [8, "Papier"], [11, "Restmüll"], [18, "Tannenbaum"], [26, "Astwerk"]]);
+  const base = { entity: "calendar.abfall", hide_today_after: false };
+  // The same dates kept in the card: { bin: "d.m.yyyy d.m.yyyy" }
+  const dm = (plus) => { const d = new Date(); d.setDate(d.getDate() + plus); return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; };
+  const SCHEDULE = { "Gelbe Tonne": `${dm(3)} ${dm(24)}`, Papier: dm(8), "Restmüll": `${dm(11)} ${dm(32)}`, Tannenbaum: dm(18), Astwerk: dm(26) };
+
+  for (const theme of ["light", "dark"]) {
+    const col = document.createElement("div");
+    col.className = `theme ${theme}`;
+    document.body.appendChild(col);
+    for (const [label, h, width, extra] of [
+      ["section width", SOON, "wide", { exclude: ["bio"] }],
+      ["phone width, without title", LATER, "phone", { hide_title: true }],
+      ["dates in the card, count: 5", LATER, "wide", { entity: undefined, schedule: SCHEDULE, count: 5 }],
+    ]) {
+      const head = document.createElement("h3");
+      head.textContent = label;
+      const c = document.createElement("house-waste-card");
+      c.className = width;
+      c.setConfig({ ...base, ...extra });
+      c.hass = h;
+      col.append(head, c);
+    }
+  }
+</script>
+</body>
+</html>
